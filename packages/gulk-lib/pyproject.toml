@@ -26,6 +26,7 @@ exclude_also = [
   "if TYPE_CHECKING:",
   "raise NotImplementedError",
   "^\\s*\\.\\.\\.$",
+  "assert_never\\(",
 ]
 
 [tool.inline-snapshot]
