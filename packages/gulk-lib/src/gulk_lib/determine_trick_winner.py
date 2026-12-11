@@ -56,7 +56,7 @@ def determine_trick_winner(current_trick: Trick, trump: Card | None):
                 continue
             case "B":
                 winning_play = (challenger_id, challenger_card)
-            case "Equal":
+            case "Equal":  # pragma: no branch (compare_suits is exhaustive)
                 if compare_rank(a=winning_play[1].rank, b=challenger_card.rank) == "B":
                     winning_play = (challenger_id, challenger_card)
 
