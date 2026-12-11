@@ -47,7 +47,11 @@ jobs:
 
       - run: make check
 
-      - run: make test
+      - run: make coverage
+
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: uv run coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
 
       - name: rybot tests
         working-directory: ${{ github.workspace }}

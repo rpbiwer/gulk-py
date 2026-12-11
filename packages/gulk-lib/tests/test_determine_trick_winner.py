@@ -1,6 +1,8 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from gulk_lib.cards import CardId, Joker, SuitedCard
+import pytest
+
+from gulk_lib.cards import CardId, Joker, Rank, SuitedCard
 from gulk_lib.determine_trick_winner import (
     compare_rank,
     compare_suits,
@@ -67,6 +69,11 @@ def test_compare_rank_treats_face_cards_as_higher_than_numbers():
 def test_compare_rank_treats_ace_as_the_highest_rank():
     assert compare_rank(a="A", b="K") == "A"
     assert compare_rank(a=2, b="A") == "B"
+
+
+def test_compare_rank_raises_when_neither_rank_is_known():
+    with pytest.raises(ValueError, match="Neither card found in ranks_in_order"):
+        compare_rank(a=cast("Rank", 1), b=cast("Rank", 11))
 
 
 def test_determine_trick_winner_lead_player_wins_against_lower_rank_of_same_suit():

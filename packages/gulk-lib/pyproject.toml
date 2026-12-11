@@ -17,6 +17,20 @@ preset = "strict"
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 
+[tool.coverage.run]
+source_pkgs = ["gulk_lib"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+  "^\\s*\\.\\.\\.$",
+  "assert_never\\(",
+]
+
 [tool.inline-snapshot]
 format-command = "ruff format --stdin-filename {filename}"
 
@@ -30,5 +44,6 @@ dev = [
     "pyrefly>=1.1.1",
     "pyright>=1.1.411",
     "pytest>=9.1.1",
+    "pytest-cov>=7.0.0",
     "ruff>=0.16.0",
 ]

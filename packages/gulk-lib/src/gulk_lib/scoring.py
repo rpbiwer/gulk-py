@@ -1,3 +1,5 @@
+from typing import assert_never
+
 from gulk_lib.game_rounds import (
     GAME_ROUNDS,
     BidScoringRule,
@@ -45,6 +47,8 @@ def calculate_hand_score_for_player(
             if sweeper is not None:
                 return sweep_rule.losers
             return per_trick_score * tricks_taken
+        case _:
+            assert_never(scoring_rule)
 
 
 def calculate_hand_scores(scoring_rule: ScoringRule, hand_state: HandState):
