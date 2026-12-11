@@ -43,7 +43,7 @@ def _proxy(cls: type[msgspec.Struct]) -> type:
     )
 
 
-def _for_pprint(obj: object) -> object:  # noqa: PLR0911
+def _for_pprint(obj: object) -> object:
     """Recursively replace Structs in `obj` with equivalent dataclass proxies."""
     if isinstance(obj, msgspec.Struct):
         return _proxy(type(obj))(
