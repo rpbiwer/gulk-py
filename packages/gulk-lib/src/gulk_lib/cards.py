@@ -1,5 +1,6 @@
-from dataclasses import dataclass
 from typing import Literal, NewType
+
+import msgspec
 
 CardId = NewType("CardId", int)
 
@@ -16,15 +17,13 @@ SUITS: tuple[CardSuit, ...] = ("♠", "♥", "♦", "♣")
 RANKS: tuple[Rank, ...] = (2, 3, 4, 5, 6, 7, 8, 9, 10, "J", "Q", "K", "A")
 
 
-@dataclass(frozen=True)
-class SuitedCard:
+class SuitedCard(msgspec.Struct, frozen=True, tag_field="kind", tag="suited"):
     id: CardId
     rank: Rank
     suit: CardSuit
 
 
-@dataclass(frozen=True)
-class Joker:
+class Joker(msgspec.Struct, frozen=True, tag_field="kind", tag="joker"):
     id: CardId
 
 
