@@ -1,3 +1,5 @@
+from typing import assert_never
+
 from gulk_lib.cards import Card, Joker, SuitedCard
 from gulk_lib.game_config import GameConfig
 from gulk_lib.game_state import HandState, Trick
@@ -60,6 +62,8 @@ def get_legal_cards(hand: list[Card], current_trick: Trick) -> list[Card]:
             return list(hand)
         case SuitedCard(suit=lead_suit):
             pass
+        case _:
+            assert_never(lead_card)
 
     can_follow_suit = any(
         isinstance(card, SuitedCard) and card.suit == lead_suit for card in hand
