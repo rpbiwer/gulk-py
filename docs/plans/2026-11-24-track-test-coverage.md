@@ -64,7 +64,7 @@ Leave `test`, `check`, `update-snapshots`, `watch` as-is. Add:
 ```make
 coverage:
 	uv run pytest --cov --cov-report=term-missing --cov-fail-under=$(COVERAGE_MIN)
-	@echo "Coverage floor is COVERAGE_MIN=$(COVERAGE_MIN)% (target: 95%). If the total above is higher, consider raising COVERAGE_MIN in packages/gulk-lib/Makefile."
+	@echo "Coverage floor is COVERAGE_MIN=$(COVERAGE_MIN)%. If the total above is higher, consider raising COVERAGE_MIN in packages/gulk-lib/Makefile. The eventual coverage target is 95% – once we reach that level, this message can be removed."
 ```
 
 with `COVERAGE_MIN = <baseline>` defined at the top of the file, and `coverage` added to
