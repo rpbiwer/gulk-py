@@ -59,7 +59,7 @@ def determine_trick_winner(current_trick: Trick, trump: Card | None):
             case "Equal":
                 if compare_rank(a=winning_play[1].rank, b=challenger_card.rank) == "B":
                     winning_play = (challenger_id, challenger_card)
-            case _:  # pragma: no cover
+            case _:
                 assert_never(suit_comparison)
 
     return winning_play[0]
