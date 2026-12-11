@@ -43,7 +43,7 @@ def _proxy(cls: type[msgspec.Struct]) -> type:
     )
 
 
-def _for_pprint(obj: object) -> object:
+def _for_pprint(obj: object) -> object:  # noqa: PLR0911
     """Recursively replace Structs in `obj` with equivalent dataclass proxies."""
     if isinstance(obj, msgspec.Struct):
         return _proxy(type(obj))(
@@ -62,6 +62,8 @@ def _for_pprint(obj: object) -> object:
         return [_for_pprint(x) for x in cast("list[object]", obj)]
     if isinstance(obj, tuple):
         return tuple(_for_pprint(x) for x in cast("tuple[object, ...]", obj))
+    if isinstance(obj, set):
+        return {_for_pprint(x) for x in cast("set[object]", obj)}
     if isinstance(obj, dict):
         items = cast("dict[object, object]", obj).items()
         return {_for_pprint(k): _for_pprint(v) for k, v in items}
