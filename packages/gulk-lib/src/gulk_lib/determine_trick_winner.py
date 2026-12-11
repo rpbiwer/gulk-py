@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from gulk_lib.cards import Card, CardSuit, Joker, Rank, SuitedCard
 from gulk_lib.game_state import Trick
@@ -56,8 +56,10 @@ def determine_trick_winner(current_trick: Trick, trump: Card | None):
                 continue
             case "B":
                 winning_play = (challenger_id, challenger_card)
-            case "Equal":  # pragma: no branch (compare_suits is exhaustive)
+            case "Equal":
                 if compare_rank(a=winning_play[1].rank, b=challenger_card.rank) == "B":
                     winning_play = (challenger_id, challenger_card)
+            case _:  # pragma: no cover
+                assert_never(suit_comparison)
 
     return winning_play[0]
