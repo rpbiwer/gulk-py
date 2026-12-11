@@ -25,6 +25,13 @@ Add `pytest-cov` and drive enforcement from a new `make coverage` target that CI
 Add `pytest-cov>=7.0.0` to `[dependency-groups] dev`, then run `uv lock` from the workspace root
 to regenerate `uv.lock` (CI uses `uv sync --locked` and will fail on a stale lock).
 
+`>=` (a lower bound only) is the Python convention for this, and it matches every other entry in
+the `dev` group — it's also what `uv add` writes by default. Unlike npm, the reproducibility
+guarantee comes from `uv.lock`, which pins the exact resolved version; the specifier only bounds
+what `uv lock` may pick. The npm `^7.0.0` equivalent would be `~=7.0` (or `>=7.0.0,<8`), but upper
+bounds are discouraged in Python because they cause unresolvable conflicts, and Dependabot bumps
+the lock anyway.
+
 `pypi.org` and `files.pythonhosted.org` are already on the `.github/egress-firewall.yaml`
 allowlist, so no firewall change is needed.
 
@@ -66,35 +73,51 @@ coverage:
 	uv run pytest --cov --cov-report=term-missing --cov-fail-under=$(COVERAGE_MIN)
 ```
 
-with `COVERAGE_MIN = <baseline>` defined at the top of the file (single place to ratchet), and
-`coverage` added to `.PHONY`.
+with `COVERAGE_MIN = <baseline>` defined at the top of the file, and `coverage` added to
+`.PHONY`.
+
+Where the baseline lives and what sets it: `COVERAGE_MIN` is a plain, hand-edited number in
+`packages/gulk-lib/Makefile`, committed like any other code. Nothing computes it automatically.
+The implementer sets the initial value once (step 5) from a measured run. After that it changes
+only when someone edits it in a PR — typically raising it after adding tests. CI reads it through
+`make coverage`, so the Makefile is the single source of truth for local runs and CI. Lowering it
+is possible but shows up as an explicit, reviewable diff line.
 
 ### 4. CI — `.github/workflows/ci.yml`
 
 Replace the `- run: make test` step (line 50) with `- run: make coverage`. Running both would
 execute the suite twice for no benefit; `make coverage` runs the same tests plus the threshold.
 
-Optionally append the terminal report to `$GITHUB_STEP_SUMMARY` so the number is visible without
-opening the log.
+Also publish the report to the job summary so the number is visible without opening the log.
+Add a step right after `make coverage`:
+
+```yaml
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: uv run coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
+```
+
+`!cancelled()` makes it run even when `make coverage` fails the threshold, which is when the table
+matters most. It reads the `.coverage` data file that the previous step left in
+`packages/gulk-lib`, so the suite doesn't run again. (`coverage` comes in as a dependency of
+`pytest-cov`.)
 
 ### 5. Set the floor (do this *after* steps 1–4 land locally)
 
 1. Run `uv run pytest --cov --cov-report=term-missing` with no threshold to get the baseline.
-2. Close the cheap gaps the report surfaces — these are low-effort, high-value:
-   - `tests/test_game_config.py` — `validate_config()` accept/reject cases.
-   - `tests/test_shuffle_deck.py` — `shuffle_deck()` with a seeded `random.Random`, asserting
-     determinism and that the multiset of cards is preserved. The injectable `rng` parameter is
-     already designed for this.
-   - `tests/test_build_deck.py` — assert the documented invariant that jokers are appended last
-     so card ids don't shift when joker count changes.
-   New tests should follow the existing style in `tests/test_scoring.py` and reuse the builders
-   in `tests/factories.py` (`make_player`, `make_deal`, `make_bid`, `make_play_card`).
-3. Mark genuinely unreachable code rather than writing fake tests for it: add `# pragma: no cover`
-   to the dead `hello()` stub in `src/gulk_lib/__init__.py` (or delete it — it has no callers).
-4. Set `COVERAGE_MIN` to the achieved number, rounded **down** to a whole percent. Target 95%+;
-   do not chase 100% at the cost of brittle assertions over the 20-row `GAME_ROUNDS` table.
+2. Set `COVERAGE_MIN` to that number, rounded **down** to a whole percent. Don't write new tests
+   or add `# pragma: no cover` in this change.
+3. Record the gaps the report shows (files and line ranges under `Missing`) in the PR description,
+   so follow-up issues can be filed from them.
 
-### 6. Document — `packages/gulk-lib/CLAUDE.md`
+### 6. Follow-up issues (after this lands)
+
+Once coverage is merged, open one GitHub issue per gap the report shows, e.g. `validate_config()`,
+`shuffle_deck()`, `build_deck()`'s id-stability invariant, and the dead `hello()` stub in
+`src/gulk_lib/__init__.py`. Each issue should say that closing it means raising `COVERAGE_MIN`.
+Closing gaps is out of scope for this plan.
+
+### 7. Document — `packages/gulk-lib/CLAUDE.md`
 
 Add `make coverage` to the Commands list, with a one-line note that CI enforces `COVERAGE_MIN`
 and that raising it is the intended way to ratchet.
@@ -116,11 +139,10 @@ From `packages/gulk-lib`:
 1. `uv sync --locked` — succeeds, proving `uv.lock` was regenerated.
 2. `make test` — still passes and is still fast (no coverage instrumentation).
 3. `make coverage` — passes, prints a per-file `term-missing` table, and exits 0.
-4. `make check` — `ruff check` (select = `ALL`), `pyright` strict, and `pyrefly` strict all pass on
-   the new test files. Note `ANN201`/`ANN202` are ignored so test functions need no return
-   annotation, but `ANN001` is active, so **fixture/helper parameters must be annotated**.
+4. `make check` — still passes (no source or test changes expected).
 5. Ratchet sanity check: temporarily bump `COVERAGE_MIN` above the real number and confirm
-   `make coverage` fails with a non-zero exit; revert.
+   `make coverage` fails with a non-zero exit, and that the `Coverage summary` step still writes the
+   table; revert.
 6. Regression sanity check: temporarily add an untested branch to a `src/gulk_lib` module and
    confirm it shows up in the `Missing` column; revert.
 7. Confirm the `ci` workflow still lints clean under `actionlint` (run `actionlint` from the
