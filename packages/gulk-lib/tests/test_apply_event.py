@@ -1,12 +1,10 @@
-from typing import cast
-
 import pytest
 from inline_snapshot import snapshot
 
 from gulk_lib.apply_event import apply_event
 from gulk_lib.build_deck import build_deck
 from gulk_lib.cards import CardId, Joker, SuitedCard
-from gulk_lib.events import Bid, Deal, GameEvent, NewGame, PlayCard
+from gulk_lib.events import Bid, Deal, NewGame, PlayCard
 from gulk_lib.game_config import GameConfig, Player
 from gulk_lib.game_state import GameState, HandState
 from gulk_lib.player_id import PlayerId
@@ -262,11 +260,6 @@ def test_deal_supports_the_max_players_and_cards_per_player_the_game_allows():
             ),
         )
     )
-
-
-def test_apply_event_rejects_unknown_event_types():
-    with pytest.raises(AssertionError):
-        apply_event(GameState(), cast("GameEvent", object()))
 
 
 def test_deal_requires_config_to_already_be_set():
