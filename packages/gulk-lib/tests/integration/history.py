@@ -1,7 +1,12 @@
+import dataclasses
+import functools
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from pprint import pformat
+from typing import cast
+
+import msgspec
 
 from gulk_lib.apply_event import apply_event
 from gulk_lib.events import GameEvent
@@ -29,7 +34,42 @@ def apply_events(state: GameState, events: Sequence[GameEvent]) -> list[Step]:
     return history
 
 
+@functools.cache
+def _proxy(cls: type[msgspec.Struct]) -> type:
+    """A dataclass with the same name and fields as `cls`, so pprint wraps it
+    (pprint only knows how to wrap dataclasses, not Structs)."""
+    return dataclasses.make_dataclass(
+        cls.__name__, [f.name for f in msgspec.structs.fields(cls)]
+    )
+
+
+def _for_pprint(obj: object) -> object:
+    """Recursively replace Structs in `obj` with equivalent dataclass proxies."""
+    if isinstance(obj, msgspec.Struct):
+        return _proxy(type(obj))(
+            *(_for_pprint(getattr(obj, f)) for f in obj.__struct_fields__)
+        )
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return dataclasses.replace(
+            obj,
+            **{
+                f.name: _for_pprint(getattr(obj, f.name))
+                for f in dataclasses.fields(obj)
+                if f.init
+            },
+        )
+    if isinstance(obj, list):
+        return [_for_pprint(x) for x in cast("list[object]", obj)]
+    if isinstance(obj, tuple):
+        return tuple(_for_pprint(x) for x in cast("tuple[object, ...]", obj))
+    if isinstance(obj, dict):
+        items = cast("dict[object, object]", obj).items()
+        return {_for_pprint(k): _for_pprint(v) for k, v in items}
+    return obj
+
+
 def format_history(history: list[Step]) -> str:
     return "\n\n".join(
-        f"{pformat(step.event)}\n->\n{pformat(step.state)}" for step in history
+        f"{pformat(_for_pprint(step.event))}\n->\n{pformat(_for_pprint(step.state))}"
+        for step in history
     )
