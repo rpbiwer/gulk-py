@@ -25,13 +25,6 @@ Add `pytest-cov` and drive enforcement from a new `make coverage` target that CI
 Add `pytest-cov>=7.0.0` to `[dependency-groups] dev`, then run `uv lock` from the workspace root
 to regenerate `uv.lock` (CI uses `uv sync --locked` and will fail on a stale lock).
 
-`>=` (a lower bound only) is the Python convention for this, and it matches every other entry in
-the `dev` group — it's also what `uv add` writes by default. Unlike npm, the reproducibility
-guarantee comes from `uv.lock`, which pins the exact resolved version; the specifier only bounds
-what `uv lock` may pick. The npm `^7.0.0` equivalent would be `~=7.0` (or `>=7.0.0,<8`), but upper
-bounds are discouraged in Python because they cause unresolvable conflicts, and Dependabot bumps
-the lock anyway.
-
 `pypi.org` and `files.pythonhosted.org` are already on the `.github/egress-firewall.yaml`
 allowlist, so no firewall change is needed.
 
@@ -71,6 +64,7 @@ Leave `test`, `check`, `update-snapshots`, `watch` as-is. Add:
 ```make
 coverage:
 	uv run pytest --cov --cov-report=term-missing --cov-fail-under=$(COVERAGE_MIN)
+	@echo "Coverage floor is COVERAGE_MIN=$(COVERAGE_MIN)% (target: 95%). If the total above is higher, consider raising COVERAGE_MIN in packages/gulk-lib/Makefile."
 ```
 
 with `COVERAGE_MIN = <baseline>` defined at the top of the file, and `coverage` added to
@@ -82,6 +76,10 @@ The implementer sets the initial value once (step 5) from a measured run. After 
 only when someone edits it in a PR — typically raising it after adding tests. CI reads it through
 `make coverage`, so the Makefile is the single source of truth for local runs and CI. Lowering it
 is possible but shows up as an explicit, reviewable diff line.
+
+The `@echo` reminder only prints when the run passes, which is exactly when the measured total may
+be above the floor. The target is 95%. Once `COVERAGE_MIN` reaches 95, delete the `@echo` line
+(and update the `CLAUDE.md` note from step 7).
 
 ### 4. CI — `.github/workflows/ci.yml`
 
