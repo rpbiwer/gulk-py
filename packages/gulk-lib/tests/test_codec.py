@@ -148,9 +148,13 @@ def test_state_round_trip():
 @pytest.mark.parametrize(
     "data",
     [
+        # Unknown event tag: "nope" isn't one of the GameEvent `type` values.
         b'{"type":"nope","player_id":"2","num_tricks":3}',
+        # Unknown suit letter: only S/H/D/C are valid.
         b'{"type":"deal","shuffled_deck":[{"kind":"suited","id":0,"rank":"10","suit":"X"}],"dealer_id":"1","cards_per_player":1,"deal_trump":true}',
+        # Out-of-range rank: "11" isn't one of "2".."10", "J", "Q", "K", "A".
         b'{"type":"deal","shuffled_deck":[{"kind":"suited","id":0,"rank":"11","suit":"S"}],"dealer_id":"1","cards_per_player":1,"deal_trump":true}',
+        # Wrong type: the wire format requires string ranks ("10", not 10).
         b'{"type":"deal","shuffled_deck":[{"kind":"suited","id":0,"rank":10,"suit":"S"}],"dealer_id":"1","cards_per_player":1,"deal_trump":true}',
     ],
 )
