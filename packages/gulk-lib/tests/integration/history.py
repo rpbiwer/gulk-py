@@ -34,6 +34,12 @@ def apply_events(state: GameState, events: Sequence[GameEvent]) -> list[Step]:
     return history
 
 
+# The engine's event and card classes are `msgspec.Struct`s, but `pprint` only
+# wraps dataclasses and builtins: it prints a Struct as its one-line `repr`. Left
+# alone, that would put each event (e.g. a whole `Deal`) on a single line and
+# reformat the golden files. `_for_pprint` swaps every Struct for a dataclass
+# proxy with the same class name and fields, so `pprint` wraps it exactly as it
+# did when these classes were dataclasses, and the golden files are unchanged.
 @functools.cache
 def _proxy(cls: type[msgspec.Struct]) -> type:
     """A dataclass with the same name and fields as `cls`, so pprint wraps it
