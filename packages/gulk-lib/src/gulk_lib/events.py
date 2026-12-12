@@ -1,31 +1,27 @@
-from dataclasses import dataclass
+import msgspec
 
 from gulk_lib.cards import Card, CardId
 from gulk_lib.game_state import GameConfig
 from gulk_lib.player_id import PlayerId
 
 
-@dataclass
-class NewGame:
+class NewGame(msgspec.Struct, tag_field="type", tag="new_game"):
     game_config: GameConfig
 
 
-@dataclass
-class Deal:
+class Deal(msgspec.Struct, tag_field="type", tag="deal"):
     shuffled_deck: list[Card]
     dealer_id: PlayerId
     cards_per_player: int
     deal_trump: bool
 
 
-@dataclass
-class Bid:
+class Bid(msgspec.Struct, tag_field="type", tag="bid"):
     player_id: PlayerId
     num_tricks: int
 
 
-@dataclass
-class PlayCard:
+class PlayCard(msgspec.Struct, tag_field="type", tag="play_card"):
     player_id: PlayerId
     card_id: CardId
 
