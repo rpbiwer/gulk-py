@@ -260,14 +260,28 @@ jobs:
             plan)
               # Assigned first so a failure here stops the step.
               plan_prompt=$(build_prompt plan)
+              # The default bash shell sets pipefail, so a claude-plan failure
+              # still fails the step. The raw JSONL transcript is kept for the
+              # artifact upload below.
               uv run --no-sync --project tools/claude-scripts \
-                claude-plan --dangerous --pretty "$plan_prompt"
+                claude-plan --dangerous "$plan_prompt" \
+                | tee "$RUNNER_TEMP/plan-transcript.jsonl" \
+                | uv run --no-sync --project tools/claude-scripts claude-pretty
               build_prompt plan-publish | agent "$RYBOT_PUBLISH_MAX_BUDGET_USD"
               ;;
             *)
               build_prompt "$MODE" | agent "$RYBOT_MAX_BUDGET_USD"
               ;;
           esac
+
+      # Render it locally with `claude-pretty plan-transcript.jsonl`.
+      - name: Upload plan transcript
+        if: always() && steps.route.outputs.mode == 'plan'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-transcript
+          path: ${{ runner.temp }}/plan-transcript.jsonl
+          if-no-files-found: ignore
 
       - name: Remove acknowledgement
         if: always() && (steps.ack.outputs.reaction_id != '' || steps.ack.outputs.node_id != '')
