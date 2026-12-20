@@ -11,24 +11,18 @@ Investigation found a blocker. `claude-pretty` (`tools/claude-scripts`, `claude_
 
 The `claude` CLI's stream-json is shaped differently: `{"type":"system"|"assistant"|"user"|"result", ...}`. The explorer fed sample lines of these shapes to `claude-pretty`. Every line failed with `unknown record type 'system'`, the raw lines were echoed, and it exited 1.
 
-The issue says to assume `claude-scripts` gets a compatible prettifier. So the plan has two parts: a `claude-scripts` change (upstream, submodule) and a workflow change here.
+The issue says to assume `claude-scripts` gets a compatible prettifier. That upstream change has now landed (Part 1). What remains is a submodule bump and a workflow change here (Part 2).
 
-## Part 1: `claude-scripts` (separate repo, `tools/` submodule)
+## Part 1: `claude-scripts` (done upstream)
 
-This work happens in the claude-scripts repo, not in this PR's diff. This PR only bumps the submodule pointer once the upstream change is merged.
+The upstream change has landed in the claude-scripts repo as commit `b3dc31c` ("pretty: Support claude code cli jsonl output"). No further claude-scripts work is needed. What it does:
 
-1. Add a CLI stream-json adapter. Put it in a new module such as `src/claude_scripts/cli_stream.py`. It converts each line of `claude -p --output-format stream-json --verbose` into the SDK dataclass records that `parse_record` and `render_message_pretty` already handle:
-   - `system` (`init`) becomes `SystemMessage`.
-   - `assistant` becomes `AssistantMessage`, with content blocks mapped to `TextBlock`, `ThinkingBlock` and `ToolUseBlock`.
-   - `user` becomes `UserMessage`, with `tool_result` blocks mapped to `ToolResultBlock`.
-   - `result` becomes `ResultMessage`.
-   - Unknown fields should be tolerated. The existing pydantic models use `extra="forbid"`, so the adapter should drop or map extras, not pass them through.
-2. Make `claude-pretty` auto-detect the format per line in `pretty.render_lines`. A record with a top-level `query` key and a class-name `type` is the existing envelope. A record whose `type` is one of the lowercase CLI types is routed through the adapter. Also add an explicit `--format {auto,envelope,cli}` flag, defaulting to `auto`. The workflow then needs no flag.
-3. Keep the existing failure behavior: non-JSON lines are echoed, and bad records are echoed with a non-zero exit.
-4. Add a fixture, `tests/fixtures/cli-stream-run.jsonl`, with a real captured run that includes tool use, tool results and a result line. Add tests that cover the following:
-   - Rendering succeeds with exit 0.
-   - Envelope input still renders exactly as before.
-   - A mixed or unknown line fails gracefully.
+- `parsing.py` gains `detect_format` and `parse_cli_record`. These convert the CLI's `system`/`assistant`/`user`/`result` lines into the SDK records that `render_message_pretty` already handles.
+- `pretty.render_lines` detects the format per line, so `claude-pretty` takes both the `claude-plan` envelope and raw `claude -p --output-format stream-json` output. There is no `--format` flag. Auto-detect is the only mode, so the workflow needs no flag.
+- Failure behavior is unchanged: non-JSON lines are echoed, and bad records are echoed with a non-zero exit.
+- It adds the fixture `tests/fixtures/cli-stream-run.jsonl`, `tests/test_cli_format.py` and golden snapshots.
+
+This PR only needs to bump the `tools/claude-scripts` submodule pointer (currently `6d7a603`) to `b3dc31c` or later. See Part 2, step 4.
 
 ## Part 2: this repo (`gulk-py`)
 
@@ -55,15 +49,15 @@ Edit `.github/workflows/rybot.yml`, "Run agent" step (lines ~233-288).
    - Reuse the existing pinned `actions/upload-artifact` SHA (v7.0.2). No new action is added, so the CLAUDE.md pinning rule is already met.
    - Update the "Render it locally with `claude-pretty ...`" comment. It now works for both transcript kinds, because of auto-detect.
    - Check whether anything else references the `plan-transcript` artifact name (docs, `rybot/system.md`, prompts). Grep before renaming. If something does, update it, or keep `plan-transcript` for plan mode.
-4. **Bump the `tools/` submodule** to the claude-scripts commit that has the adapter. No `uv` dependency changes are needed, because the step already runs `uv run --no-sync --project tools/claude-scripts`.
+4. **Bump the `tools/` submodule** from `6d7a603` to `b3dc31c` (the claude-scripts commit that has CLI stream-json support), or a later commit on its main branch. No `uv` dependency changes are needed, because the step already runs `uv run --no-sync --project tools/claude-scripts`.
 5. **Docs.** If CLAUDE.md or the rybot docs mention transcripts, update them briefly. Otherwise no changes.
 
 ## Verification
 
-- claude-scripts: run its test suite. For a manual check, run `claude-pretty tests/fixtures/cli-stream-run.jsonl`, which should give readable output and exit 0. Also confirm that `claude-pretty tests/fixtures/plan-run.jsonl` is unchanged.
+- claude-scripts: its tests already ship with `b3dc31c`. After the submodule bump, run `claude-pretty tools/claude-scripts/tests/fixtures/cli-stream-run.jsonl` as a sanity check. It should give readable output and exit 0.
 - Workflow, locally: run `actionlint` and a YAML parse on `rybot.yml`. Then simulate `agent()` by replacing `claude` with `cat cli-stream-run.jsonl`. Confirm that the transcript file gets the raw lines, that stdout is pretty, and that a failing prettifier only emits the warning without failing the step. Also confirm that a failing `claude` still fails the step.
 - End to end: after merge, @-mention rybot73 on a throwaway issue in implement mode. The log should be readable, and the `agent-transcripts` artifact should contain the raw JSONL. Plan mode should show two transcripts.
 
 ## Open risk
 
-The `claude-scripts` adapter must land first. Until the submodule is bumped, the new `claude-pretty` call would fail on every line. The wrapper would then emit a warning and the raw lines would still appear (as they do today), so the failure is non-fatal. Sequencing the submodule bump before or with this change avoids that.
+The submodule bump must be in the same PR as the `rybot.yml` change. With the old submodule, the new `claude-pretty` call would fail on every line. The wrapper would then emit a warning and the raw lines would still appear (as they do today), so the failure is non-fatal. Because the upstream change has already landed, the bump can ship together with the workflow edit.
