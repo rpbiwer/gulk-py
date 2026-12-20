@@ -263,10 +263,14 @@ jobs:
               # The default bash shell sets pipefail, so a claude-plan failure
               # still fails the step. The raw JSONL transcript is kept for the
               # artifact upload below.
+              # claude-pretty is only a log renderer, so its failure must not
+              # fail the run. On failure, drain stdin so that tee and
+              # claude-plan don't die of SIGPIPE and truncate the transcript.
               uv run --no-sync --project tools/claude-scripts \
                 claude-plan --dangerous "$plan_prompt" \
                 | tee "$RUNNER_TEMP/plan-transcript.jsonl" \
-                | uv run --no-sync --project tools/claude-scripts claude-pretty
+                | { uv run --no-sync --project tools/claude-scripts claude-pretty \
+                    || { echo "::warning::claude-pretty failed; see plan-transcript artifact"; cat >/dev/null; }; }
               build_prompt plan-publish | agent "$RYBOT_PUBLISH_MAX_BUDGET_USD"
               ;;
             *)
