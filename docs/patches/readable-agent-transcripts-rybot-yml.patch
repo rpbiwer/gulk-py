@@ -1,0 +1,51 @@
+diff --git a/.github/workflows/rybot.yml b/.github/workflows/rybot.yml
+index 703f9af..c76f15c 100644
+--- a/.github/workflows/rybot.yml
++++ b/.github/workflows/rybot.yml
+@@ -249,11 +249,14 @@ jobs:
+           gh auth setup-git --hostname github.com
+ 
+           build_prompt() { bash "$WORKFLOW_REF_DIR/build-prompt.sh" "$1"; }
+-          agent() {
++          agent() {  # $1 = max budget, $2 = transcript name
+             claude -p --permission-mode bypassPermissions \
+               --append-system-prompt "$(cat "$WORKFLOW_REF_DIR/system.md")" \
+               --disallowedTools WebFetch,WebSearch --max-budget-usd "$1" \
+-              --output-format stream-json --verbose
++              --output-format stream-json --verbose \
++              | tee "$RUNNER_TEMP/$2-transcript.jsonl" \
++              | { uv run --no-sync --project tools/claude-scripts claude-pretty \
++                  || { echo "::warning::claude-pretty failed; see agent-transcripts artifact"; cat >/dev/null; }; }
+           }
+ 
+           case "$MODE" in
+@@ -270,21 +273,21 @@ jobs:
+                 claude-plan --dangerous "$plan_prompt" \
+                 | tee "$RUNNER_TEMP/plan-transcript.jsonl" \
+                 | { uv run --no-sync --project tools/claude-scripts claude-pretty \
+-                    || { echo "::warning::claude-pretty failed; see plan-transcript artifact"; cat >/dev/null; }; }
+-              build_prompt plan-publish | agent "$RYBOT_PUBLISH_MAX_BUDGET_USD"
++                    || { echo "::warning::claude-pretty failed; see agent-transcripts artifact"; cat >/dev/null; }; }
++              build_prompt plan-publish | agent "$RYBOT_PUBLISH_MAX_BUDGET_USD" plan-publish
+               ;;
+             *)
+-              build_prompt "$MODE" | agent "$RYBOT_MAX_BUDGET_USD"
++              build_prompt "$MODE" | agent "$RYBOT_MAX_BUDGET_USD" "$MODE"
+               ;;
+           esac
+ 
+-      # Render it locally with `claude-pretty plan-transcript.jsonl`.
+-      - name: Upload plan transcript
+-        if: always() && steps.route.outputs.mode == 'plan'
++      # Render one locally with `claude-pretty <name>-transcript.jsonl`.
++      - name: Upload agent transcripts
++        if: always() && steps.route.outputs.skip == 'false'
+         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+-          name: plan-transcript
+-          path: ${{ runner.temp }}/plan-transcript.jsonl
++          name: agent-transcripts
++          path: ${{ runner.temp }}/*-transcript.jsonl
+           if-no-files-found: ignore
+ 
+       - name: Remove acknowledgement
