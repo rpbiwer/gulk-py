@@ -1,9 +1,11 @@
 from typing import TYPE_CHECKING, assert_never
 
 from gulk_lib.determine_trick_winner import determine_trick_winner
+from gulk_lib.errors import IllegalMoveError
 from gulk_lib.events import Bid, Deal, GameEvent, NewGame, PlayCard
 from gulk_lib.game_config import validate_config
 from gulk_lib.game_state import GameState, HandState
+from gulk_lib.legal_actions import get_legal_cards
 from gulk_lib.scoring import score_round
 
 if TYPE_CHECKING:
@@ -65,14 +67,17 @@ def apply_event(state: GameState, event: GameEvent):
             assert state.config is not None
             assert state.hand_state is not None
 
-            # TODO(ryan): enforce follow-suit  # noqa: FIX002
-            # players must play a card matching the suit led if they hold one;
-            # currently any card in hand is accepted.
             hand = state.hand_state.player_hands[player_id]
             current_trick = state.hand_state.current_trick
 
             card = next((c for c in hand if c.id == card_id), None)
             assert card is not None, f"card {card_id} not in {player_id}'s hand"
+
+            if card not in get_legal_cards(hand, current_trick):
+                msg = (
+                    f"{player_id} must follow suit; card {card_id} is not a legal play"
+                )
+                raise IllegalMoveError(msg)
 
             hand.remove(card)
             current_trick.append((player_id, card))

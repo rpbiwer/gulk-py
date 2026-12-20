@@ -11,11 +11,11 @@ from typing import assert_never
 
 from gulk_lib.apply_event import apply_event
 from gulk_lib.build_deck import build_deck
-from gulk_lib.cards import Card, Joker, SuitedCard
 from gulk_lib.events import Bid, Deal, GameEvent, NewGame, PlayCard
 from gulk_lib.game_config import GameConfig, Player, validate_config
 from gulk_lib.game_rounds import GAME_ROUNDS
-from gulk_lib.game_state import GameState, Trick
+from gulk_lib.game_state import GameState
+from gulk_lib.legal_actions import get_legal_cards
 from gulk_lib.player_id import PlayerId
 from gulk_lib.shuffle_deck import shuffle_deck
 
@@ -48,29 +48,6 @@ def format_event_for_paste(event: GameEvent, jokers: int) -> str:
             return f"make_play_card(player_id={player_id}, card_id={card_id})"
         case _:
             assert_never(event)
-
-
-def legal_cards(hand: list[Card], current_trick: Trick) -> list[Card]:
-    """Cards from `hand` that are legal to play into `current_trick`.
-
-    Follows suit when possible, matching the convention `determine_trick_winner`
-    already assumes: a led Joker has no suit, so it imposes no follow-suit
-    constraint on the rest of the trick.
-    """
-    # TODO(ryan): `not <non_boolean>` shouldn't be allowed – can I get a linter for this?
-    if not current_trick:
-        return hand
-
-    _, lead_card = current_trick[0]
-    if isinstance(lead_card, Joker):
-        return hand
-
-    same_suit = [
-        card
-        for card in hand
-        if isinstance(card, SuitedCard) and card.suit == lead_card.suit
-    ]
-    return same_suit or hand
 
 
 def _random_bid(rng: random.Random, cards_dealt: int, forbidden: int | None) -> int:
@@ -153,7 +130,7 @@ def generate_random_game(
                 assert state.hand_state is not None
                 hand = state.hand_state.player_hands[player_id]
                 card = decision_rng.choice(
-                    legal_cards(hand, state.hand_state.current_trick)
+                    get_legal_cards(hand, state.hand_state.current_trick)
                 )
                 play_event = PlayCard(player_id, card.id)
                 events.append(play_event)
