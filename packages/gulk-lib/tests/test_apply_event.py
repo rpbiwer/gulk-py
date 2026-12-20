@@ -3,7 +3,8 @@ from inline_snapshot import snapshot
 
 from gulk_lib.apply_event import apply_event
 from gulk_lib.build_deck import build_deck
-from gulk_lib.cards import CardId, Joker, SuitedCard
+from gulk_lib.cards import Card, CardId, Joker, SuitedCard
+from gulk_lib.errors import IllegalMoveError
 from gulk_lib.events import Bid, Deal, NewGame, PlayCard
 from gulk_lib.game_config import GameConfig, Player
 from gulk_lib.game_state import GameState, HandState
@@ -632,3 +633,67 @@ def test_play_card_finishes_hand_scores_it_and_advances_hand_index():
             hand_index=1,
         )
     )
+
+
+def _state_with_led_club(hand: list[Card]):
+    player_1, player_2 = make_player(1), make_player(2)
+    lead = SuitedCard(id=CardId(100), rank=5, suit="♣")
+    return GameState(
+        config=GameConfig([player_1, player_2], jokers=0),
+        scores={player_1.id: 0, player_2.id: 0},
+        hand_state=HandState(
+            player_bids={player_1.id: 1, player_2.id: 1},
+            player_hands={player_1.id: [], player_2.id: hand},
+            current_trick=[(player_1.id, lead)],
+            finished_tricks=[],
+            trump=None,
+        ),
+    ), player_2
+
+
+def test_play_card_raises_if_not_following_suit():
+    club = SuitedCard(id=CardId(1), rank=2, suit="♣")
+    spade = SuitedCard(id=CardId(2), rank=3, suit="♠")
+    state, player_2 = _state_with_led_club([club, spade])
+    assert state.hand_state is not None
+
+    with pytest.raises(IllegalMoveError):
+        apply_event(state, PlayCard(player_2.id, spade.id))
+
+    assert state.hand_state.player_hands[player_2.id] == [club, spade]
+    assert len(state.hand_state.current_trick) == 1
+
+
+def test_play_card_allows_off_suit_when_void_in_led_suit():
+    spade = SuitedCard(id=CardId(2), rank=3, suit="♠")
+    heart = SuitedCard(id=CardId(3), rank=3, suit="♥")
+    state, player_2 = _state_with_led_club([spade, heart])
+
+    apply_event(state, PlayCard(player_2.id, spade.id))
+
+
+def test_play_card_allows_joker_when_holding_led_suit():
+    club = SuitedCard(id=CardId(1), rank=2, suit="♣")
+    joker = Joker(CardId(4))
+    state, player_2 = _state_with_led_club([club, joker])
+
+    apply_event(state, PlayCard(player_2.id, joker.id))
+
+
+def test_play_card_allows_any_card_when_joker_led():
+    player_1, player_2 = make_player(1), make_player(2)
+    spade = SuitedCard(id=CardId(2), rank=3, suit="♠")
+    club = SuitedCard(id=CardId(1), rank=2, suit="♣")
+    state = GameState(
+        config=GameConfig([player_1, player_2], jokers=0),
+        scores={player_1.id: 0, player_2.id: 0},
+        hand_state=HandState(
+            player_bids={player_1.id: 1, player_2.id: 1},
+            player_hands={player_1.id: [], player_2.id: [club, spade]},
+            current_trick=[(player_1.id, Joker(CardId(4)))],
+            finished_tricks=[],
+            trump=None,
+        ),
+    )
+
+    apply_event(state, PlayCard(player_2.id, spade.id))
