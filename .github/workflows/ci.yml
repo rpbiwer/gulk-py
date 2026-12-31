@@ -55,4 +55,6 @@ jobs:
 
       - name: rybot tests
         working-directory: ${{ github.workspace }}
-        run: bash .github/workflows/rybot/test-route.sh
+        run: |
+          bash .github/workflows/rybot/test-route.sh
+          bash .github/workflows/rybot/test-report-cost.sh
