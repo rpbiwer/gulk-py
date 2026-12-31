@@ -75,6 +75,10 @@ jobs:
           gh issue comment "$ISSUE_OR_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "rybot won't run: the egress policy for this run (\`$EGRESS_POLICY_FILE\` at the workflow's ref) differs from \`$DEFAULT_BRANCH\`'s, or couldn't be checked. On a PR that changes the policy, comment \`@rybot73 revise …\` in the conversation tab instead; that runs under \`$DEFAULT_BRANCH\`'s policy."
           exit 1
 
+      # Report inference cost only touches comments made after this.
+      - name: Record start time
+        run: echo "RUN_STARTED_AT=$(date -u +%FT%TZ)" >>"$GITHUB_ENV"
+
       - name: Check out rybot scripts (workflow's ref)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -312,3 +316,10 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue comment "$ISSUE_OR_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "❌ rybot run failed: $RUN_URL"
+
+      # Last, so that the failure notice gets the cost too.
+      - name: Report inference cost
+        if: always() && steps.route.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.RYBOT_PAT }}
+        run: bash "$WORKFLOW_REF_DIR/report-cost.sh"
