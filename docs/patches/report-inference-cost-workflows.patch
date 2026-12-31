@@ -1,0 +1,280 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index f4be270..1c949d5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -55,4 +55,6 @@ jobs:
+ 
+       - name: rybot tests
+         working-directory: ${{ github.workspace }}
+-        run: bash .github/workflows/rybot/test-route.sh
++        run: |
++          bash .github/workflows/rybot/test-route.sh
++          bash .github/workflows/rybot/test-report-cost.sh
+diff --git a/.github/workflows/rybot.yml b/.github/workflows/rybot.yml
+index c76f15c..bed58b3 100644
+--- a/.github/workflows/rybot.yml
++++ b/.github/workflows/rybot.yml
+@@ -75,6 +75,10 @@ jobs:
+           gh issue comment "$ISSUE_OR_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "rybot won't run: the egress policy for this run (\`$EGRESS_POLICY_FILE\` at the workflow's ref) differs from \`$DEFAULT_BRANCH\`'s, or couldn't be checked. On a PR that changes the policy, comment \`@rybot73 revise …\` in the conversation tab instead; that runs under \`$DEFAULT_BRANCH\`'s policy."
+           exit 1
+ 
++      # Report inference cost only touches comments made after this.
++      - name: Record start time
++        run: echo "RUN_STARTED_AT=$(date -u +%FT%TZ)" >>"$GITHUB_ENV"
++
+       - name: Check out rybot scripts (workflow's ref)
+         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+@@ -312,3 +316,10 @@ jobs:
+           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+         run: |
+           gh issue comment "$ISSUE_OR_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "❌ rybot run failed: $RUN_URL"
++
++      # Last, so that the failure notice gets the cost too.
++      - name: Report inference cost
++        if: always() && steps.route.outputs.skip == 'false'
++        env:
++          GH_TOKEN: ${{ secrets.RYBOT_PAT }}
++        run: bash "$WORKFLOW_REF_DIR/report-cost.sh"
+diff --git a/.github/workflows/rybot/report-cost.sh b/.github/workflows/rybot/report-cost.sh
+new file mode 100644
+index 0000000..8751854
+--- /dev/null
++++ b/.github/workflows/rybot/report-cost.sh
+@@ -0,0 +1,101 @@
++#!/usr/bin/env bash
++# Sums the run's inference cost from the agent transcripts and adds it to
++# rybot's comment on the issue or PR.
++#
++# Executed by the workflow: reads RUNNER_TEMP, GITHUB_REPOSITORY,
++# ISSUE_OR_PR_NUMBER, IS_PR and RUN_STARTED_AT. Sourced by
++# test-report-cost.sh. Cost reporting never fails the run.
++set -euo pipefail
++
++MARKER='<!-- rybot-cost -->'
++
++# sum_costs <file>...
++# Prints the total cost in USD, or nothing if there are no result records.
++# total_cost_usd is cumulative within a session, so each session counts once.
++sum_costs() {
++	local file
++	for file in "$@"; do
++		if [ -f "$file" ]; then
++			# The extra newline keeps a truncated last line out of the next file.
++			cat "$file"
++			echo
++		fi
++	done | jq -rRn '
++		[ inputs | fromjson? | objects
++		  | if .type == "result" then .
++		    elif .type == "ResultMessage" then .message
++		    else empty end
++		  | {session: .session_id, cost: (.total_cost_usd // 0)} ]
++		| if length == 0 then empty else
++		    ([.[] | select(.session != null)] | group_by(.session) | map(map(.cost) | max))
++		    + [.[] | select(.session == null) | .cost]
++		    | add
++		  end'
++}
++
++# format_cost <usd>
++format_cost() {
++	LC_ALL=C awk -v c="$1" 'BEGIN {
++		if (c > 0 && c < 0.01) print "<$0.01"
++		else printf "$%.2f\n", c
++	}'
++}
++
++# find_target_comment <run started at>
++# Reads an array of comments on stdin. Prints the newest one rybot73 created
++# during this run, or nothing.
++find_target_comment() {
++	jq -c --arg since "$1" '
++		[ .[] | select(.user.login == "rybot73" and .created_at >= $since) ]
++		| sort_by(.created_at) | last // empty'
++}
++
++# gh_list_comments <issues|pulls>
++gh_list_comments() {
++	gh api "repos/$GITHUB_REPOSITORY/$1/$ISSUE_OR_PR_NUMBER/comments?per_page=100" --paginate
++}
++
++# gh_patch_comment <comment API url> <body>
++gh_patch_comment() {
++	gh api -X PATCH "$1" -f body="$2" --silent
++}
++
++# gh_post_comment <body>
++gh_post_comment() {
++	gh issue comment "$ISSUE_OR_PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$1"
++}
++
++warn() {
++	echo "::warning::cost reporting: $1"
++}
++
++main() {
++	local total cost comments page target url body
++
++	total=$(sum_costs "$RUNNER_TEMP"/*-transcript.jsonl) || { warn "couldn't read transcripts"; return 0; }
++	[ -n "$total" ] || return 0
++	cost="Inference cost: $(format_cost "$total") (estimate)"
++	echo "$cost"
++
++	comments=$(gh_list_comments issues) || { warn "couldn't list comments"; return 0; }
++	if [ "$IS_PR" = true ]; then
++		page=$(gh_list_comments pulls) || { warn "couldn't list review comments"; return 0; }
++		comments+=$'\n'$page
++	fi
++	# --paginate can print one array per page.
++	target=$(jq -s 'add // []' <<<"$comments" | find_target_comment "$RUN_STARTED_AT") ||
++		{ warn "couldn't parse comments"; return 0; }
++
++	if [ -z "$target" ]; then
++		gh_post_comment "💰 $cost $MARKER" || warn "couldn't post comment"
++		return 0
++	fi
++	url=$(jq -r .url <<<"$target")
++	body=$(jq -r .body <<<"$target")
++	[[ $body != *"$MARKER"* ]] || return 0
++	gh_patch_comment "$url" "$body"$'\n\n---\n'"💰 $cost $MARKER" || warn "couldn't edit comment"
++}
++
++if [ "${BASH_SOURCE[0]}" = "$0" ]; then
++	main
++fi
+diff --git a/.github/workflows/rybot/test-report-cost.sh b/.github/workflows/rybot/test-report-cost.sh
+new file mode 100644
+index 0000000..d4d52b1
+--- /dev/null
++++ b/.github/workflows/rybot/test-report-cost.sh
+@@ -0,0 +1,129 @@
++#!/usr/bin/env bash
++# Fixture tests for report-cost.sh. The gh_* wrappers are stubbed, so nothing
++# touches the network.
++# Usage: bash .github/workflows/rybot/test-report-cost.sh
++set -euo pipefail
++# shellcheck source=SCRIPTDIR/report-cost.sh
++source "$(dirname "$0")/report-cost.sh"
++
++failures=0
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++
++# check <name> <expected> <actual>
++check() {
++	if [ "$2" != "$3" ]; then
++		printf 'FAIL: %s: expected %q, got %q\n' "$1" "$2" "$3"
++		failures=$((failures + 1))
++	fi
++}
++
++cli() { printf '{"type":"result","session_id":"%s","total_cost_usd":%s}\n' "$1" "$2"; }
++sdk() { printf '{"type":"ResultMessage","message":{"session_id":"%s","total_cost_usd":%s}}\n' "$1" "$2"; }
++
++cli a 0.5 >"$tmp/cli"
++sdk b 0.25 >"$tmp/sdk"
++check 'CLI result' 0.5 "$(sum_costs "$tmp/cli")"
++check 'SDK result' 0.25 "$(sum_costs "$tmp/sdk")"
++check 'two files' 0.75 "$(sum_costs "$tmp/cli" "$tmp/sdk")"
++check 'missing file' 0.5 "$(sum_costs "$tmp/nope" "$tmp/cli")"
++check 'no files' '' "$(sum_costs "$tmp/nope")"
++{ echo garbage; echo 3; cli a 0.5; printf '{"type":"res'; } >"$tmp/bad"
++check 'bad lines' 0.75 "$(sum_costs "$tmp/bad" "$tmp/sdk")"
++cli c null >"$tmp/null"
++check 'null cost' 0 "$(sum_costs "$tmp/null")"
++{ cli a 0.25; cli a 0.5; } >"$tmp/repeat"
++check 'cumulative within a session' 0.5 "$(sum_costs "$tmp/repeat")"
++
++check 'rounding' "\$1.24" "$(format_cost 1.2351)"
++check 'zero' "\$0.00" "$(format_cost 0)"
++check 'tiny' "<\$0.01" "$(format_cost 0.0001)"
++
++# comment <id> <author> <created at> <body> [issues|pulls]
++comment() {
++	jq -nc --arg url "${5:-issues}/$1" --arg who "$2" --arg at "$3" --arg body "$4" \
++		'{url: $url, user: {login: $who}, created_at: $at, body: $body}'
++}
++array() { jq -sc .; }
++
++GITHUB_REPOSITORY=o/r ISSUE_OR_PR_NUMBER=1 RUN_STARTED_AT=2026-01-01T12:00:00Z
++export GITHUB_REPOSITORY ISSUE_OR_PR_NUMBER
++before=2026-01-01T11:00:00Z early=2026-01-01T12:01:00Z late=2026-01-01T12:02:00Z
++
++issue_comments=$({
++	comment 1 rybot73 "$before" old
++	comment 2 rybot73 "$early" mine
++	comment 3 ryb73 "$late" theirs
++} | array)
++check 'newest rybot comment of this run' issues/2 \
++	"$(find_target_comment "$RUN_STARTED_AT" <<<"$issue_comments" | jq -r .url)"
++check 'no comment from this run' '' \
++	"$(comment 1 rybot73 "$before" old | array | find_target_comment "$RUN_STARTED_AT")"
++
++gh_list_comments() {
++	echo "list $1" >>"$tmp/calls"
++	[ "$fail" != list ] || return 1
++	if [ "$1" = issues ]; then echo "$issue_comments"; else echo "$review_comments"; fi
++}
++gh_patch_comment() {
++	echo "patch $1 $2" >>"$tmp/calls"
++	[ "$fail" != patch ]
++}
++gh_post_comment() {
++	echo "post $1" >>"$tmp/calls"
++	[ "$fail" != post ]
++}
++
++# run_main <is_pr> <transcript>
++run_main() {
++	rm -rf "$tmp/run" "$tmp/calls"
++	mkdir "$tmp/run"
++	touch "$tmp/calls"
++	[ -z "$2" ] || cp "$2" "$tmp/run/x-transcript.jsonl"
++	status=0
++	output=$(IS_PR=$1 RUNNER_TEMP="$tmp/run" main) || status=$?
++	calls=$(<"$tmp/calls")
++}
++
++fail='' review_comments='[]'
++footer="💰 Inference cost: \$0.50 (estimate) $MARKER"
++
++run_main false "$tmp/cli"
++check 'patches the target' $'list issues\npatch issues/2 mine\n\n---\n'"$footer" "$calls"
++
++review_comments=$(comment 4 rybot73 "$late" reply pulls | array)
++run_main true "$tmp/cli"
++check 'patches a review comment' $'list issues\nlist pulls\npatch pulls/4 reply\n\n---\n'"$footer" "$calls"
++
++issue_comments=$(comment 2 rybot73 "$early" "done $MARKER" | array)
++run_main false "$tmp/cli"
++check 'idempotent' 'list issues' "$calls"
++
++issue_comments='[]'
++run_main false "$tmp/cli"
++check 'standalone comment' $'list issues\n'"post $footer" "$calls"
++
++run_main false ''
++check 'no transcripts, no calls' '' "$calls"
++echo '{"type":"assistant"}' >"$tmp/noresult"
++run_main false "$tmp/noresult"
++check 'no results, no calls' '' "$calls"
++
++# expect_warning <name>
++expect_warning() {
++	run_main false "$tmp/cli"
++	check "$1: status" 0 "$status"
++	[[ $output == *'::warning::'* ]] || check "$1: warning" '::warning::' "$output"
++}
++fail=list
++expect_warning 'list fails'
++fail=post
++expect_warning 'post fails'
++fail=patch issue_comments=$(comment 2 rybot73 "$early" mine | array)
++expect_warning 'patch fails'
++
++if [ "$failures" -gt 0 ]; then
++	echo "$failures failure(s)"
++	exit 1
++fi
++echo 'All report-cost tests passed'
